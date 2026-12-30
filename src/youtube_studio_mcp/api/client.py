@@ -28,11 +28,20 @@ logger = logging.getLogger(__name__)
 VIDEO_PARTS = "snippet,statistics,status,contentDetails"
 
 # Authorization must never be inferred from quota cost; a costly GET remains a read.
-READ_ONLY_METHODS = frozenset({
-    "channels.list", "videos.list", "playlistItems.list", "playlists.list",
-    "search.list", "captions.list", "captions.download", "reports.query",
-    "commentThreads.list", "comments.list",
-})
+READ_ONLY_METHODS = frozenset(
+    {
+        "channels.list",
+        "videos.list",
+        "playlistItems.list",
+        "playlists.list",
+        "search.list",
+        "captions.list",
+        "captions.download",
+        "reports.query",
+        "commentThreads.list",
+        "comments.list",
+    }
+)
 
 # googleapiclient retries 5xx responses even for POST inserts. Retrying a
 # non-idempotent insert can create duplicate comments, playlists, or caption
@@ -148,7 +157,11 @@ class ApiClient:
                     raise YouTubeStudioError("local daily general quota safety limit reached")
             self.ledger.record(bucket, method_name, units, detail)
             if retries is None:
-                retries = 0 if self.settings.read_only or method_name in NON_IDEMPOTENT_METHODS else self.settings.http_retries
+                retries = (
+                    0
+                    if self.settings.read_only or method_name in NON_IDEMPOTENT_METHODS
+                    else self.settings.http_retries
+                )
             try:
                 return request.execute(num_retries=retries)
             except HttpError as exc:
@@ -232,7 +245,13 @@ class ApiClient:
             if params.get("ids") not in {"channel==MINE", "channel==" + self.channel_id()}:
                 raise YouTubeStudioError("read-only analytics is limited to the authorized channel")
             metric_names = str(params.get("metrics", "")).lower().split(",")
-            if any(any(word in item for word in ("revenue", "monetiz", "cpm", "adimpression", "grossrevenue")) for item in metric_names):
+            if any(
+                any(
+                    word in item
+                    for word in ("revenue", "monetiz", "cpm", "adimpression", "grossrevenue")
+                )
+                for item in metric_names
+            ):
                 raise YouTubeStudioError("monetary analytics not enabled in the read-only server")
         request = self.analytics().reports().query(**params)
         return self.execute(

@@ -180,7 +180,9 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
         if not items:
             raise YouTubeStudioError(f"no video found with ID {video_id!r}")
         item = items[0]
-        if (ctx.settings.read_only or ctx.settings.expected_channel_id) and item.get("snippet", {}).get("channelId") != ctx.api.channel_id():
+        if (ctx.settings.read_only or ctx.settings.expected_channel_id) and item.get(
+            "snippet", {}
+        ).get("channelId") != ctx.api.channel_id():
             raise YouTubeStudioError("video does not belong to the authorized channel")
         return _summary(item, description_limit=max(0, min(int(description_limit), 20000)))
 

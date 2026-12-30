@@ -115,7 +115,9 @@ class Settings:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "account", normalize_account(self.account))
-        if self.expected_channel_id and not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", self.expected_channel_id):
+        if self.expected_channel_id and not re.fullmatch(
+            r"UC[A-Za-z0-9_-]{22}", self.expected_channel_id
+        ):
             raise ValueError("expected_channel_id must be a YouTube channel ID")
         if not 1 <= self.daily_general_limit <= 10000:
             raise ValueError("daily_general_limit must be between 1 and 10000")

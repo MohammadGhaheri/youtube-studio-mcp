@@ -1,10 +1,12 @@
 """Private local OAuth token serialization; Windows uses current-user DPAPI."""
+
 from __future__ import annotations
 
 import base64
 import os
 
 MAGIC = b"YTSTUDIO-DPAPI-1\n"
+
 
 def _dpapi(data: bytes, decrypt: bool) -> bytes:
     import ctypes
@@ -19,8 +21,15 @@ def _dpapi(data: bytes, decrypt: bool) -> bytes:
     source = Blob(len(data), ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_ubyte)))
     result = Blob()
     function = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
-    function.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.c_void_p,
-                         ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
+    function.argtypes = [
+        ctypes.POINTER(Blob),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(Blob),
+    ]
     function.restype = wintypes.BOOL
     kernel.LocalFree.argtypes = [ctypes.c_void_p]
     kernel.LocalFree.restype = ctypes.c_void_p
@@ -31,17 +40,19 @@ def _dpapi(data: bytes, decrypt: bool) -> bytes:
     finally:
         kernel.LocalFree(ctypes.cast(result.pbData, ctypes.c_void_p))
 
+
 def encode_token(payload: str) -> bytes:
     raw = payload.encode("utf-8")
     if os.name == "nt":
         return MAGIC + base64.b64encode(_dpapi(raw, False))
     return raw
 
+
 def decode_token(raw: bytes) -> str:
     if raw.startswith(MAGIC):
         if os.name != "nt":
             raise ValueError("This token is bound to the Windows user who authorized it")
-        raw = _dpapi(base64.b64decode(raw[len(MAGIC):], validate=True), True)
+        raw = _dpapi(base64.b64decode(raw[len(MAGIC) :], validate=True), True)
     elif os.name == "nt":
         # Old plaintext tokens remain readable for compatibility; the next write encrypts them.
         pass

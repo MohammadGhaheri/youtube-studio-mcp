@@ -23,7 +23,7 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 
 from youtube_studio_mcp.config import Settings, get_settings
 from youtube_studio_mcp.errors import ConfigurationError, NotAuthenticatedError
-from youtube_studio_mcp.token_storage import encode_token, decode_token
+from youtube_studio_mcp.token_storage import decode_token, encode_token
 
 logger = logging.getLogger(__name__)
 
@@ -183,7 +183,9 @@ def run_oauth_flow(
     secrets_path = settings.resolved_client_secrets_path
     inspect_client_secrets(secrets_path)
 
-    flow = InstalledAppFlow.from_client_secrets_file(str(secrets_path), list(settings.scopes), autogenerate_code_verifier=True)
+    flow = InstalledAppFlow.from_client_secrets_file(
+        str(secrets_path), list(settings.scopes), autogenerate_code_verifier=True
+    )
     credentials = flow.run_local_server(
         host="127.0.0.1",
         port=port,
@@ -207,11 +209,17 @@ def run_oauth_flow(
         raise NotAuthenticatedError("No refresh token returned; token was not saved")
     if settings.expected_channel_id:
         with AuthorizedSession(credentials) as session:
-            response = session.get("https://youtube.googleapis.com/youtube/v3/channels",
-                                   params={"part": "id", "mine": "true"}, timeout=20)
+            response = session.get(
+                "https://youtube.googleapis.com/youtube/v3/channels",
+                params={"part": "id", "mine": "true"},
+                timeout=20,
+            )
             if response.status_code != 200:
                 raise NotAuthenticatedError("Cannot verify channel ownership; token was not saved")
-            if not any(item.get("id") == settings.expected_channel_id for item in response.json().get("items", [])):
+            if not any(
+                item.get("id") == settings.expected_channel_id
+                for item in response.json().get("items", [])
+            ):
                 raise NotAuthenticatedError("Wrong YouTube channel selected; token was not saved")
     _write_credentials(credentials, settings.resolved_token_path)
     return credentials

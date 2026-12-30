@@ -107,8 +107,12 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
         return (
             f"# Caption tracks for {video_id}\n"
             + table(["ID", "Language", "Name", "Kind", "Draft", "Status"], rows)
-            + ("\n\nDownload with `youtube_download_caption`." if ctx.settings.read_only else
-               "\n\nUpload with `youtube_upload_caption` or `youtube_upload_captions`; download with `youtube_download_caption`.")
+            + (
+                "\n\nDownload with `youtube_download_caption`."
+                if ctx.settings.read_only
+                else "\n\nUpload with `youtube_upload_caption` or `youtube_upload_captions`; "
+                "download with `youtube_download_caption`."
+            )
         )
 
     @mcp.tool(annotations=WRITE_TOOL)
@@ -243,8 +247,15 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
 
         if ctx.settings.read_only or ctx.settings.expected_channel_id:
             ctx.api.require_owned_video(video_id)
-            listing = ctx.api.execute("captions.list", ctx.api.youtube().captions().list(part="snippet", videoId=video_id), detail=video_id)
-            if not any(item.get("id") == caption_id and item.get("snippet", {}).get("videoId") == video_id for item in listing.get("items", [])):
+            listing = ctx.api.execute(
+                "captions.list",
+                ctx.api.youtube().captions().list(part="snippet", videoId=video_id),
+                detail=video_id,
+            )
+            if not any(
+                item.get("id") == caption_id and item.get("snippet", {}).get("videoId") == video_id
+                for item in listing.get("items", [])
+            ):
                 raise ToolInputError("caption does not belong to the selected owned video")
         payload = ctx.api.execute(
             "captions.download",
