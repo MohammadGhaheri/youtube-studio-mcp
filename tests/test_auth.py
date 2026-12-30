@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 
 import pytest
@@ -53,7 +54,11 @@ def test_write_credentials_is_private_and_reloadable(settings: Settings) -> None
     _write_credentials(credentials, path)
 
     assert path.exists()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "nt":
+        assert path.read_bytes().startswith(b"YTSTUDIO-DPAPI-1")
+        assert b"client-secret" not in path.read_bytes()
+    else:
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     status = token_status(settings)
     assert status.exists is True
     assert status.has_refresh_token is True

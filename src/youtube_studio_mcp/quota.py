@@ -92,6 +92,11 @@ def quota_units(method_name: str) -> int:
     """Return the estimated quota units for a YouTube API method."""
     if method_name in {"videos.insert", "search.list"}:
         return 1
+    caption_costs = {"captions.list": 50, "captions.download": 200,
+                     "captions.insert": 400, "captions.update": 450,
+                     "captions.delete": 50}
+    if method_name in caption_costs:
+        return caption_costs[method_name]
     return WRITE_QUOTA_UNITS if method_name in _WRITE_METHODS else 1
 
 
@@ -122,7 +127,7 @@ def format_usage_report(
         f"# Local quota ledger — {now:%Y-%m-%d %H:%M} Pacific",
         table(["Bucket", "Calls", "Units", "Daily limit", "Remaining (est.)"], rows),
         "",
-        f"Assumptions: reads cost 1 unit, writes cost {WRITE_QUOTA_UNITS} units, "
+        f"Typical reads cost 1 unit, writes {WRITE_QUOTA_UNITS}; caption list/download/insert/update cost 50/200/400/450. "
         f"search.list and videos.insert each have a separate {SEARCH_QUOTA_LIMIT}/day "
         f"bucket, and other calls share {GENERAL_QUOTA_LIMIT:,} units/day. "
         "The daily quota resets at midnight Pacific Time.",

@@ -17,12 +17,13 @@ from datetime import datetime
 from pathlib import Path
 
 from google.auth.exceptions import RefreshError
-from google.auth.transport.requests import Request
+from google.auth.transport.requests import AuthorizedSession, Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 from youtube_studio_mcp.config import Settings, get_settings
 from youtube_studio_mcp.errors import ConfigurationError, NotAuthenticatedError
+from youtube_studio_mcp.token_storage import encode_token, decode_token
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,10 @@ def inspect_client_secrets(path: Path) -> str:
     )
 
 
+def _read_credentials(path: Path) -> Credentials:
+    return Credentials.from_authorized_user_info(json.loads(decode_token(path.read_bytes())))
+
+
 def token_status(settings: Settings | None = None) -> TokenStatus:
     settings = settings or get_settings()
     path = settings.resolved_token_path
@@ -93,7 +98,7 @@ def token_status(settings: Settings | None = None) -> TokenStatus:
         return TokenStatus(path, False, False, False, False, (), None)
 
     try:
-        credentials = Credentials.from_authorized_user_file(str(path))
+        credentials = _read_credentials(path)
     except (OSError, ValueError):
         return TokenStatus(path, True, False, False, False, (), None)
 
@@ -114,11 +119,11 @@ def _write_credentials(credentials: Credentials, path: Path) -> None:
     with contextlib.suppress(OSError):
         os.chmod(path.parent, 0o700)
 
-    payload = credentials.to_json()
+    payload = encode_token(credentials.to_json())
     fd, tmp_name = tempfile.mkstemp(prefix=".token-", suffix=".json", dir=path.parent)
     tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
@@ -140,7 +145,7 @@ def load_credentials(settings: Settings | None = None, *, refresh: bool = True) 
                 f"no OAuth token at {path}. Run `ytstudio auth` once to authorize the channel."
             )
         try:
-            credentials = Credentials.from_authorized_user_file(str(path))
+            credentials = _read_credentials(path)
         except (OSError, ValueError) as exc:
             raise NotAuthenticatedError(
                 f"cannot read the OAuth token at {path}: {exc}. Re-run `ytstudio auth`."
@@ -178,13 +183,14 @@ def run_oauth_flow(
     secrets_path = settings.resolved_client_secrets_path
     inspect_client_secrets(secrets_path)
 
-    flow = InstalledAppFlow.from_client_secrets_file(str(secrets_path), list(settings.scopes))
+    flow = InstalledAppFlow.from_client_secrets_file(str(secrets_path), list(settings.scopes), autogenerate_code_verifier=True)
     credentials = flow.run_local_server(
         host="127.0.0.1",
         port=port,
         open_browser=open_browser,
         access_type="offline",
         prompt="consent",
+        timeout_seconds=240,
         authorization_prompt_message=(
             "Open this URL in a browser on this machine to authorize YouTube access:\n{url}\n"
         ),
@@ -194,6 +200,19 @@ def run_oauth_flow(
     if not credentials.refresh_token:
         logger.warning("Google did not return a refresh token; re-run auth if the token expires")
 
+    granted = set(credentials.granted_scopes or credentials.scopes or ())
+    if not set(settings.scopes).issubset(granted):
+        raise NotAuthenticatedError("Required scope was not granted; token was not saved")
+    if not credentials.refresh_token:
+        raise NotAuthenticatedError("No refresh token returned; token was not saved")
+    if settings.expected_channel_id:
+        with AuthorizedSession(credentials) as session:
+            response = session.get("https://youtube.googleapis.com/youtube/v3/channels",
+                                   params={"part": "id", "mine": "true"}, timeout=20)
+            if response.status_code != 200:
+                raise NotAuthenticatedError("Cannot verify channel ownership; token was not saved")
+            if not any(item.get("id") == settings.expected_channel_id for item in response.json().get("items", [])):
+                raise NotAuthenticatedError("Wrong YouTube channel selected; token was not saved")
     _write_credentials(credentials, settings.resolved_token_path)
     return credentials
 

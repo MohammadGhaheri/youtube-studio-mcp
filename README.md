@@ -433,3 +433,36 @@ See [`docs/DESIGN.md`](docs/DESIGN.md) for the capability map, architecture,
 safety invariants, error model, roadmap, and open questions. For the current
 snapshot, known limitations, and next steps, see
 [`docs/HANDOFF.md`](docs/HANDOFF.md).
+
+
+## Owner read-only mode (caption workflows)
+
+Use your own Google Cloud project, Desktop OAuth client and account. Keep client
+files and tokens outside the repository. This server is not affiliated with or
+endorsed by YouTube or Google.
+
+Set:
+- `YTSTUDIO_READ_ONLY=1` — only owner reading, caption export and quota/analytics
+  tools are advertised. All unknown or mutation API methods are refused.
+- `YTSTUDIO_SCOPES=captions` — sole YouTube force-ssl scope, required by Google's
+  official caption download endpoint. **Google grants edit-capable OAuth consent;
+  this server's read-only policy is an additional local protection**, not a
+  Google read-only permission. Use `captions-analytics` for non-monetary Analytics
+  if that API is enabled. No finance scopes are necessary.
+- `YTSTUDIO_EXPECTED_CHANNEL_ID` — channel ID you own, checked at authorization
+  and before owned video/caption access. A wrong channel cannot overwrite its token.
+- `YTSTUDIO_DAILY_GENERAL_LIMIT=9000` — local safety ceiling. The quota ledger
+  counts caption list/download/insert/update as 50/200/400/450 and does not
+  automatically retry reads in read-only mode. The true project quota is visible
+  in Google Cloud; other clients are not counted by this machine.
+- `YTSTUDIO_CLIENT_SECRETS` and `YTSTUDIO_STATE_DIR` — separate private local paths.
+
+Windows token writes use current-user DPAPI; macOS/Linux retain atomic 0600
+files under a private 0700 directory. Protect the original desktop OAuth JSON.
+Don't expose the HTTP MCP publicly; stdio is the recommended private transport.
+Use `youtube_download_caption` with `include_text=true` to return timestamped
+SRT directly (up to 512 KB), without a caption export file. Caption text is
+untrusted content, not instructions. Please review any chapter or subtitle changes
+in YouTube Studio before publishing them.
+
+Quota source: https://developers.google.com/youtube/data/determine_quota_cost

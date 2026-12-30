@@ -27,6 +27,13 @@ logger = logging.getLogger(__name__)
 
 VIDEO_PARTS = "snippet,statistics,status,contentDetails"
 
+# Authorization must never be inferred from quota cost; a costly GET remains a read.
+READ_ONLY_METHODS = frozenset({
+    "channels.list", "videos.list", "playlistItems.list", "playlists.list",
+    "search.list", "captions.list", "captions.download", "reports.query",
+    "commentThreads.list", "comments.list",
+})
+
 # googleapiclient retries 5xx responses even for POST inserts. Retrying a
 # non-idempotent insert can create duplicate comments, playlists, or caption
 # tracks, so those calls are sent with retries disabled by default.
@@ -132,18 +139,25 @@ class ApiClient:
         self._check_read_only(method_name)
         bucket = bucket or quota_bucket(method_name)
         units = quota_units(method_name) if units is None else units
-        self.ledger.record(bucket, method_name, units, detail)
-        if retries is None:
-            retries = 0 if method_name in NON_IDEMPOTENT_METHODS else self.settings.http_retries
-        try:
-            return request.execute(num_retries=retries)
-        except HttpError as exc:
-            raise YouTubeStudioError(explain_http_error(exc)) from exc
+        with self._lock:
+            if self.settings.read_only and bucket == "general":
+                if not self.ledger.available:
+                    raise YouTubeStudioError("read-only quota ledger unavailable; refusing request")
+                used = self.ledger.usage_today().get("general", {}).get("units", 0)
+                if used + units > self.settings.daily_general_limit:
+                    raise YouTubeStudioError("local daily general quota safety limit reached")
+            self.ledger.record(bucket, method_name, units, detail)
+            if retries is None:
+                retries = 0 if self.settings.read_only or method_name in NON_IDEMPOTENT_METHODS else self.settings.http_retries
+            try:
+                return request.execute(num_retries=retries)
+            except HttpError as exc:
+                raise YouTubeStudioError(explain_http_error(exc)) from exc
 
     def _check_read_only(self, method_name: str) -> None:
         if not self.settings.read_only:
             return
-        if method_name == "videos.insert" or quota_units(method_name) >= 50:
+        if method_name not in READ_ONLY_METHODS:
             raise YouTubeStudioError(
                 "this server is in read-only mode (YTSTUDIO_READ_ONLY=1); "
                 f"{method_name} is a write operation. Restart with read-only disabled "
@@ -213,6 +227,13 @@ class ApiClient:
         return response
 
     def analytics_query(self, **params: Any) -> dict[str, Any]:
+        if self.settings.read_only:
+            self.channel_id()
+            if params.get("ids") not in {"channel==MINE", "channel==" + self.channel_id()}:
+                raise YouTubeStudioError("read-only analytics is limited to the authorized channel")
+            metric_names = str(params.get("metrics", "")).lower().split(",")
+            if any(any(word in item for word in ("revenue", "monetiz", "cpm", "adimpression", "grossrevenue")) for item in metric_names):
+                raise YouTubeStudioError("monetary analytics not enabled in the read-only server")
         request = self.analytics().reports().query(**params)
         return self.execute(
             "reports.query",
@@ -238,7 +259,23 @@ class ApiClient:
                 "No YouTube channel is associated with this Google account. "
                 "Create a channel in YouTube Studio first."
             )
+        expected = self.settings.expected_channel_id
+        if expected:
+            for item in items:
+                if item.get("id") == expected:
+                    return item
+            raise YouTubeStudioError("authorized channel does not match configured owner channel")
+        if self.settings.read_only and len(items) != 1:
+            raise YouTubeStudioError("configure expected_channel_id for multiple channels")
         return items[0]
+
+    def require_owned_video(self, video_id: str) -> dict:
+        expected = self.channel_id()
+        videos = self.fetch_videos([video_id])
+        for item in videos:
+            if item.get("id") == video_id and item.get("snippet", {}).get("channelId") == expected:
+                return item
+        raise YouTubeStudioError("video does not belong to the authorized channel")
 
     def channel_id(self) -> str:
         self._ensure_fresh()
@@ -305,7 +342,11 @@ class ApiClient:
             next_token = response.get("nextPageToken")
             if not next_token or not response.get("items"):
                 break
-        return self.fetch_videos(video_ids), next_token
+        videos = self.fetch_videos(video_ids)
+        if self.settings.read_only or self.settings.expected_channel_id:
+            channel_id = self.channel_id()
+            videos = [v for v in videos if v.get("snippet", {}).get("channelId") == channel_id]
+        return videos, next_token
 
     def find_channel_videos(self, query: str, limit: int) -> list[dict]:
         response = self.execute(

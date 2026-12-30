@@ -21,6 +21,8 @@ YT_ANALYTICS_MONETARY = "https://www.googleapis.com/auth/yt-analytics-monetary.r
 # most users, so we ask for one clear bundle instead of per-tool scopes.
 SCOPE_PROFILES: dict[str, tuple[str, ...]] = {
     "read": (YOUTUBE_READONLY, YT_ANALYTICS_READONLY),
+    "captions": (YOUTUBE_MANAGE,),
+    "captions-analytics": (YOUTUBE_MANAGE, YOUTUBE_READONLY, YT_ANALYTICS_READONLY),
     "upload": (YOUTUBE_UPLOAD, YOUTUBE_READONLY, YT_ANALYTICS_READONLY),
     "manage": (
         YOUTUBE_MANAGE,
@@ -100,6 +102,8 @@ class Settings:
     client_secrets_path: Path | None = None
     token_path: Path | None = None
     account: str | None = None
+    expected_channel_id: str | None = None
+    daily_general_limit: int = 9000
     scopes_profile: str = DEFAULT_SCOPES_PROFILE
     read_only: bool = False
     default_privacy: str = DEFAULT_PRIVACY
@@ -111,6 +115,10 @@ class Settings:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "account", normalize_account(self.account))
+        if self.expected_channel_id and not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", self.expected_channel_id):
+            raise ValueError("expected_channel_id must be a YouTube channel ID")
+        if not 1 <= self.daily_general_limit <= 10000:
+            raise ValueError("daily_general_limit must be between 1 and 10000")
 
     @property
     def account_label(self) -> str:
@@ -176,6 +184,8 @@ def get_settings() -> Settings:
         client_secrets_path=Path(secrets).expanduser() if secrets else None,
         token_path=Path(token).expanduser() if token else None,
         account=account,
+        expected_channel_id=os.environ.get("YTSTUDIO_EXPECTED_CHANNEL_ID") or None,
+        daily_general_limit=_env_int("YTSTUDIO_DAILY_GENERAL_LIMIT", 9000),
         scopes_profile=scopes_profile,
         read_only=_env_bool("YTSTUDIO_READ_ONLY", False),
         default_privacy=privacy,

@@ -22,7 +22,10 @@ def test_quota_bucket_and_units() -> None:
     assert quota_units("videos.update") == 50
     assert quota_units("comments.insert") == 50
     assert quota_units("commentThreads.insert") == 50
-    assert quota_units("captions.insert") == 50
+    assert quota_units("captions.insert") == 400
+    assert quota_units("captions.list") == 50
+    assert quota_units("captions.download") == 200
+    assert quota_units("captions.update") == 450
     assert quota_units("playlistImages.insert") == 50
     assert quota_units("playlistImages.update") == 50
     assert quota_units("videos.insert") == 1
@@ -68,6 +71,10 @@ def test_read_only_blocks_writes(tmp_path) -> None:
     with pytest.raises(YouTubeStudioError, match="read-only"):
         client._check_read_only("videos.insert")
     client._check_read_only("videos.list")  # no raise
+    client._check_read_only("captions.list")
+    client._check_read_only("captions.download")
+    with pytest.raises(YouTubeStudioError, match="read-only"):
+        client._check_read_only("unknown.futureMutation")
 
     settings = Settings(
         config_dir=tmp_path / "config",

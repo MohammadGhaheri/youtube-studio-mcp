@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import pytest
 
 from youtube_studio_mcp.config import (
@@ -31,7 +32,7 @@ def test_settings_env_overrides(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("YTSTUDIO_READ_ONLY", "1")
     monkeypatch.setenv("YTSTUDIO_DEFAULT_PRIVACY", "unlisted")
     monkeypatch.setenv("YTSTUDIO_ACCOUNT", "Nhudidau")
-    monkeypatch.setenv("YTSTUDIO_ALLOWED_MEDIA_ROOTS", f"{tmp_path / 'a'}:{tmp_path / 'b'}")
+    monkeypatch.setenv("YTSTUDIO_ALLOWED_MEDIA_ROOTS", f"{tmp_path / 'a'}{os.pathsep}{tmp_path / 'b'}")
 
     settings = get_settings()
     assert settings.config_dir == tmp_path / "cfg"

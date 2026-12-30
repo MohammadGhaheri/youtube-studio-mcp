@@ -81,6 +81,8 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
         video_id = (video_id or "").strip()
         if not video_id:
             raise ToolInputError("video_id is required")
+        if ctx.settings.read_only or ctx.settings.expected_channel_id:
+            ctx.api.require_owned_video(video_id)
         response = ctx.api.execute(
             "captions.list",
             ctx.api.youtube().captions().list(part="snippet", videoId=video_id),
@@ -105,8 +107,8 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
         return (
             f"# Caption tracks for {video_id}\n"
             + table(["ID", "Language", "Name", "Kind", "Draft", "Status"], rows)
-            + "\n\nUpload with `youtube_upload_caption` or `youtube_upload_captions`; "
-            "download with `youtube_download_caption`."
+            + ("\n\nDownload with `youtube_download_caption`." if ctx.settings.read_only else
+               "\n\nUpload with `youtube_upload_caption` or `youtube_upload_captions`; download with `youtube_download_caption`.")
         )
 
     @mcp.tool(annotations=WRITE_TOOL)
@@ -215,6 +217,7 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
         video_id: str,
         caption_id: str,
         output_format: str = "srt",
+        include_text: bool = False,
     ) -> str:
         """Download a caption track into the server's local exports directory.
 
@@ -225,6 +228,7 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
             video_id: Video that owns the caption.
             caption_id: Caption track ID from `youtube_list_captions`.
             output_format: srt (default), vtt, or sbv.
+            include_text: Return the timestamped text directly (bounded), without a file.
 
         Returns the local file path so another tool or the user can read it.
         The server writes only inside its XDG state exports directory.
@@ -237,12 +241,22 @@ def register(mcp: MCPServer, ctx: AppContext) -> None:
         if output_format not in _CAPTION_FORMATS:
             raise ToolInputError("output_format must be srt, vtt, or sbv")
 
+        if ctx.settings.read_only or ctx.settings.expected_channel_id:
+            ctx.api.require_owned_video(video_id)
+            listing = ctx.api.execute("captions.list", ctx.api.youtube().captions().list(part="snippet", videoId=video_id), detail=video_id)
+            if not any(item.get("id") == caption_id and item.get("snippet", {}).get("videoId") == video_id for item in listing.get("items", [])):
+                raise ToolInputError("caption does not belong to the selected owned video")
         payload = ctx.api.execute(
             "captions.download",
             ctx.api.youtube().captions().download(id=caption_id, tfmt=output_format),
             detail=f"{video_id}/{caption_id}",
         )
         content = payload.encode("utf-8") if isinstance(payload, str) else bytes(payload)
+
+        if include_text:
+            if len(content) > 512_000:
+                raise ToolInputError("caption is too large for inline return; use local export")
+            return content.decode("utf-8-sig", errors="strict")
 
         export_dir = ctx.settings.export_dir
         export_dir.mkdir(parents=True, exist_ok=True)
